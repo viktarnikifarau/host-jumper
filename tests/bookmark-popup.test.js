@@ -20,7 +20,7 @@ function event() {
   };
 }
 
-function createBrowser({ tabUrl = "https://current.example.test/", failSendMessage = false } = {}) {
+function createBrowser({ tabUrl = "https://current.example.test/", failSendMessage = false, zenStart = false } = {}) {
   const session = {};
   const api = {
     action: { onClicked: event() },
@@ -47,6 +47,9 @@ function createBrowser({ tabUrl = "https://current.example.test/", failSendMessa
       async getCurrent() {
         return { left: 100, top: 100, width: 1200, height: 900 };
       },
+      async getAll() {
+        return zenStart ? [{ id: 41 }, { id: 7 }] : [{ id: 7 }];
+      },
       async create(properties) {
         this.created.push(properties);
         return { id: 42 };
@@ -68,9 +71,15 @@ function createBrowser({ tabUrl = "https://current.example.test/", failSendMessa
       created: [],
       sentMessages: [],
       async query() {
+        if (zenStart) {
+          return [];
+        }
         return [{ id: 17, windowId: 7, url: tabUrl }];
       },
       async get(id) {
+        if (zenStart && id === 2) {
+          return { id, windowId: 41, url: "popup/index.html?mode=bookmarks" };
+        }
         return { id, windowId: 7, url: tabUrl };
       },
       async update(id, properties) {
@@ -224,6 +233,27 @@ test("embedded bookmark picker navigates the sender tab", async () => {
 
   assert.deepEqual(plain(api.tabs.updates), [{ id: 17, url, active: true }]);
   assert.deepEqual(api.windows.removed, []);
+});
+
+test("bookmark popup opens a same-tab bookmark in the normal window when Zen hides its source tab", async () => {
+  const { api } = createBrowser({ zenStart: true });
+  loadScripts(["shared.js", "bookmark_search.js", "bookmark_client.js", "path_picker_client.js", "background_script.js"], { browser: api });
+  await api.commands.onCommand.listeners[0]("open-bookmark-search");
+  const url = "https://server1.ci.example.test/";
+  await api.runtime.onMessage.listeners[0]({ type: "bookmarks.open", url, newTab: false }, { tab: { id: 2 } });
+  assert.deepEqual({ created: plain(api.tabs.created), updates: plain(api.tabs.updates) }, {
+    created: [{ url, active: true, windowId: 7 }],
+    updates: []
+  }, "Zen bookmark popup cannot navigate its own tab");
+});
+
+test("bookmark popup opens a new-tab bookmark in the normal window when Zen hides its source tab", async () => {
+  const { api } = createBrowser({ zenStart: true });
+  loadScripts(["shared.js", "bookmark_search.js", "bookmark_client.js", "path_picker_client.js", "background_script.js"], { browser: api });
+  await api.commands.onCommand.listeners[0]("open-bookmark-search");
+  const url = "https://server1.ci.example.test/";
+  await api.runtime.onMessage.listeners[0]({ type: "bookmarks.open", url, newTab: true }, { tab: { id: 2 } });
+  assert.deepEqual(plain(api.tabs.created), [{ url, active: true, windowId: 7 }], "Zen bookmark popup cannot create a tab in its own window");
 });
 
 test("bookmark popup can open a new tab next to its source tab", async () => {

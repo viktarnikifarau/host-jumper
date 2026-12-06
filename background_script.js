@@ -233,8 +233,16 @@ async function navigateBookmark(url, senderTabId, newTab) {
     return;
   }
 
+  const source = tabId ? await browser.tabs.get(tabId).catch(() => null) : null;
+  if (sourceTabId == null && source?.url === browser.runtime.getURL("popup/index.html?mode=bookmarks")) {
+    const windows = await browser.windows.getAll({ windowTypes: ["normal"] });
+    const targetWindow = windows.find((window) => window.id !== source.windowId);
+    await browser.tabs.create({ url, active: true, windowId: targetWindow.id });
+    await closeBookmarkSearchWindow();
+    return;
+  }
+
   if (newTab) {
-    const source = tabId ? await browser.tabs.get(tabId).catch(() => null) : null;
     const createProperties = { url, active: true };
     if (source?.id) {
       createProperties.openerTabId = source.id;
